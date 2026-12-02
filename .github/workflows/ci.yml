@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: testy (Julia ${{ matrix.version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["1.10", "1.11"]
+    env:
+      JULIA_NUM_THREADS: 2  # Barnes–Hut počítá síly paralelně
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v3
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+
+  format:
+    name: JuliaFormatter
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.11"
+      - uses: julia-actions/cache@v3
+      - name: Kontrola formátování
+        run: |
+          julia -e '
+            using Pkg
+            Pkg.add(name = "JuliaFormatter", version = "1")
+            using JuliaFormatter
+            if !format("."; verbose = true)
+                run(`git --no-pager diff`)
+                error("kód není naformátovaný, spusť: using JuliaFormatter; format(\".\")")
+            end'
+
+  figures:
+    name: grafy a animace
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.11"
+      - uses: julia-actions/cache@v3
+      - name: Prostředí pro příklady
+        run: julia --project=examples -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate()'
+      - name: Simulace a vykreslení
+        env:
+          JULIA_NUM_THREADS: auto
+        run: julia --project=examples examples/figures.jl
+      - name: Kontrola výstupů
+        run: |
+          set -euo pipefail
+          for f in kepler.png figure_eight.png barnes_hut.png galaxies.gif summary.md; do
+            test -s "examples/out/$f" || { echo "chybí $f"; exit 1; }
+          done
+          file examples/out/galaxies.gif | grep -q "GIF image data"
+          grep -q "Velocity Verlet" examples/out/summary.md
+          ls -lh examples/out
+          cat examples/out/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: figures
+          path: examples/out
+          retention-days: 30
