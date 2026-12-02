@@ -61,7 +61,10 @@ function kepler_figures()
         push!(summary_lines, @sprintf("| %s | %.2e | %.2e |", name, res.max_energy_error, back))
     end
     scatter!(p_orbit, [0.0], [0.0]; label = "", color = :black, markersize = 3)
-    savefig(plot(p_energy, p_orbit; layout = (1, 2), size = (980, 400)), joinpath(OUT, "kepler.png"))
+    savefig(
+        plot(p_energy, p_orbit; layout = (1, 2), size = (980, 400)),
+        joinpath(OUT, "kepler.png"),
+    )
     return nothing
 end
 
@@ -82,7 +85,10 @@ function figure_eight_figure()
     scatter!(plt, first.(sys.pos), last.(sys.pos); color = :black, markersize = 4)
     savefig(plt, joinpath(OUT, "figure_eight.png"))
     push!(summary_lines, "")
-    push!(summary_lines, @sprintf("Osmička: max. chyba energie za periodu %.1e", res.max_energy_error))
+    push!(
+        summary_lines,
+        @sprintf("Osmička: max. chyba energie za periodu %.1e", res.max_energy_error)
+    )
     return nothing
 end
 
@@ -134,17 +140,26 @@ function barnes_hut_figure()
         title = "Škálování",
         legend = :topleft,
     )
-    savefig(plot(p_err, p_time; layout = (1, 2), size = (980, 400)), joinpath(OUT, "barnes_hut.png"))
+    savefig(
+        plot(p_err, p_time; layout = (1, 2), size = (980, 400)),
+        joinpath(OUT, "barnes_hut.png"),
+    )
 
     push!(summary_lines, "")
     push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5 [ms] | zrychlení |")
     push!(summary_lines, "|---:|---:|---:|---:|")
     for (n, td, tb) in zip(Ns, t_direct, t_bh)
-        push!(summary_lines, @sprintf("| %d | %.2f | %.2f | %.1f× |", n, td * 1e3, tb * 1e3, td / tb))
+        push!(
+            summary_lines,
+            @sprintf("| %d | %.2f | %.2f | %.1f× |", n, td * 1e3, tb * 1e3, td / tb)
+        )
     end
     push!(summary_lines, "")
-    push!(summary_lines, "Medián chyby síly: " *
-                         join([@sprintf("θ=%.1f: %.1e", θ, e) for (θ, e) in zip(θs, errs)], ", "))
+    push!(
+        summary_lines,
+        "Medián chyby síly: " *
+        join([@sprintf("θ=%.1f: %.1e", θ, e) for (θ, e) in zip(θs, errs)], ", "),
+    )
     return nothing
 end
 
@@ -152,10 +167,22 @@ end
 function galaxy_animation()
     rng = Xoshiro(2026)
     n = 1500
-    a = disk_galaxy(n; rng, center = (-2.2, -0.9, 0.0), velocity = (0.32, 0.0, 0.0),
-                    radius = 1.0, inclination = 0.0)
-    b = disk_galaxy(n; rng, center = (2.2, 0.9, 0.0), velocity = (-0.32, 0.0, 0.0),
-                    radius = 1.0, inclination = 0.6)
+    a = disk_galaxy(
+        n;
+        rng,
+        center = (-2.2, -0.9, 0.0),
+        velocity = (0.32, 0.0, 0.0),
+        radius = 1.0,
+        inclination = 0.0,
+    )
+    b = disk_galaxy(
+        n;
+        rng,
+        center = (2.2, 0.9, 0.0),
+        velocity = (-0.32, 0.0, 0.0),
+        radius = 1.0,
+        inclination = 0.6,
+    )
     sys = merge_systems(a, b)
     sim = Simulation(sys, VelocityVerlet(), BarnesHut(0.7))
     colors = [fill(:dodgerblue, n + 1); fill(:orangered, n + 1)]
@@ -189,9 +216,15 @@ function galaxy_animation()
     end
     gif(anim, joinpath(OUT, "galaxies.gif"); fps = 20)
     push!(summary_lines, "")
-    push!(summary_lines, @sprintf("Srážka galaxií: %d těles, %d kroků, relativní změna energie %.1e",
-                                  nbodies(sys), frames * steps_per_frame,
-                                  abs((total_energy(sys) - E0) / E0)))
+    push!(
+        summary_lines,
+        @sprintf(
+            "Srážka galaxií: %d těles, %d kroků, relativní změna energie %.1e",
+            nbodies(sys),
+            frames * steps_per_frame,
+            abs((total_energy(sys) - E0) / E0)
+        )
+    )
     return nothing
 end
 

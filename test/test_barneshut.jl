@@ -48,8 +48,10 @@ median_of(x) = sort(x)[(length(x)+1)÷2]
     @testset "chyba roste s θ a pro běžné θ je malá" begin
         sys = plummer_sphere(2000; rng = Xoshiro(2), softening = 0.01)
         exact = accelerations(sys, DirectSum())
-        errs = [median_of(relative_errors(accelerations(sys, BarnesHut(θ)), exact)) for θ in
-                (0.2, 0.5, 0.8, 1.2)]
+        errs = [
+            median_of(relative_errors(accelerations(sys, BarnesHut(θ)), exact)) for
+            θ in (0.2, 0.5, 0.8, 1.2)
+        ]
         @test issorted(errs)
         @test errs[1] < 2e-3
         @test errs[2] < 1e-2

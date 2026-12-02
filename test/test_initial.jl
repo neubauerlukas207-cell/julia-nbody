@@ -34,8 +34,14 @@
         @test K + W ≈ -3π / 64 rtol = 0.15            # teoretická energie Plummerova modelu
 
         # škálování: dvojnásobná hmotnost a poloměr, posun těžiště
-        big = plummer_sphere(500; rng = Xoshiro(1), total_mass = 2.0, scale = 2.0,
-                             center = (10.0, 0.0, 0.0), velocity = (0.0, 1.0, 0.0))
+        big = plummer_sphere(
+            500;
+            rng = Xoshiro(1),
+            total_mass = 2.0,
+            scale = 2.0,
+            center = (10.0, 0.0, 0.0),
+            velocity = (0.0, 1.0, 0.0),
+        )
         R, V = center_of_mass(big)
         @test R ≈ SVector(10.0, 0.0, 0.0)
         @test V ≈ SVector(0.0, 1.0, 0.0)
@@ -45,8 +51,15 @@
 
     @testset "disková galaxie: kruhové dráhy v nakloněné rovině" begin
         n = 400
-        gal = disk_galaxy(n; rng = Xoshiro(7), central_mass = 1.0, disk_mass = 0.2,
-                          radius = 2.0, inner_radius = 0.5, thickness = 0.0)
+        gal = disk_galaxy(
+            n;
+            rng = Xoshiro(7),
+            central_mass = 1.0,
+            disk_mass = 0.2,
+            radius = 2.0,
+            inner_radius = 0.5,
+            thickness = 0.0,
+        )
         @test nbodies(gal) == n + 1
         @test gal.mass[1] == 1.0
         @test sum(gal.mass) ≈ 1.2
