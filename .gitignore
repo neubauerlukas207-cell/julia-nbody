@@ -1,0 +1,14 @@
+# Julia
+Manifest.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+/deps/deps.jl
+/deps/build.log
+
+# výstupy skriptů (do docs/ se commitují jen vybrané obrázky)
+/examples/out/
+
+# IDE
+.vscode/
+.idea/

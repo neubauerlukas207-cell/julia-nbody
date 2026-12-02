@@ -1,0 +1,23 @@
+name = "NBody"
+uuid = "0360b3a2-183c-4b3e-847f-dbc41e7d74e7"
+version = "0.1.0"
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[compat]
+Aqua = "0.8"
+LinearAlgebra = "1"
+Random = "1"
+StaticArrays = "1.9"
+Test = "1"
+julia = "1.10"
+
+[extras]
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c792f2"
+Test = "8dfdfd4a-3d4e-4e5c-a2b6-4b6f9b27e1bc"
+
+[targets]
+test = ["Aqua", "Test"]
