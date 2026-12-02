@@ -126,7 +126,7 @@ function barnes_hut_figure()
         s = plummer_sphere(n; rng = Xoshiro(n), softening = 0.01)
         acc = accelerations(s)
         push!(t_direct, best_time(() -> accelerations!(acc, s, DirectSum())))
-        push!(t_bh, best_time(() -> accelerations!(acc, s, BarnesHut(0.5))))
+        push!(t_bh, best_time(() -> accelerations!(acc, s, BarnesHut(0.5; threaded = false))))
     end
     p_time = plot(
         Ns,
@@ -134,7 +134,7 @@ function barnes_hut_figure()
         xscale = :log10,
         yscale = :log10,
         marker = :circle,
-        label = ["přímý součet O(N²)" "Barnes–Hut θ = 0.5"],
+        label = ["přímý součet O(N²)" "Barnes–Hut θ = 0.5 (1 vlákno)"],
         xlabel = "N",
         ylabel = "čas výpočtu sil [ms]",
         title = "Škálování",
@@ -146,7 +146,7 @@ function barnes_hut_figure()
     )
 
     push!(summary_lines, "")
-    push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5 [ms] | zrychlení |")
+    push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5, 1 vlákno [ms] | zrychlení |")
     push!(summary_lines, "|---:|---:|---:|---:|")
     for (n, td, tb) in zip(Ns, t_direct, t_bh)
         push!(

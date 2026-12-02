@@ -1,20 +1,25 @@
 """
-    BarnesHut(θ = 0.5)
+    BarnesHut(θ = 0.5; leaf_size = 8, threaded = true)
 
 Aproximace sil stromem (quadtree ve 2D, octree ve 3D), O(N log N).
 
-Prostor se rekurzivně dělí na 2ᴰ podbuněk, dokud v každém listu není nejvýš jedno
-těleso. Každá buňka zná svou hmotnost a těžiště. Při výpočtu síly na těleso se
-vzdálená buňka (velikost `s`, vzdálenost těžiště `r`, `s/r < θ`) nahradí jedním
-bodem v jejím těžišti; jinak se otevře a projdou se její děti.
+Prostor se rekurzivně dělí na 2ᴰ podbuněk, dokud v každém listu není nejvýš
+`leaf_size` těles. Každá buňka zná svou hmotnost a těžiště. Při výpočtu síly na
+těleso se vzdálená buňka (velikost `s`, vzdálenost těžiště `r`, `s/r < θ`) nahradí
+jedním bodem v jejím těžišti; jinak se otevře a projdou se její děti, v listu
+tělesa jedno po druhém. Buňka, ve které těleso samo leží, se nikdy neaproximuje.
 
-`θ = 0` neotevře nikdy nic aproximativně, výsledek je pak přesný přímý součet.
+`θ = 0` nepřijme žádnou aproximaci, výsledek je pak přesný přímý součet.
+S `threaded = true` se síly na jednotlivá tělesa počítají ve více vláknech.
 """
 struct BarnesHut <: ForceModel
     θ::Float64
-    function BarnesHut(θ::Real = 0.5)
+    leaf_size::Int
+    threaded::Bool
+    function BarnesHut(θ::Real = 0.5; leaf_size::Integer = 8, threaded::Bool = true)
         θ >= 0 || throw(ArgumentError("θ nesmí být záporné"))
-        return new(Float64(θ))
+        leaf_size >= 1 || throw(ArgumentError("leaf_size musí být alespoň 1"))
+        return new(Float64(θ), Int(leaf_size), threaded)
     end
 end
 
@@ -25,15 +30,16 @@ const MAX_DEPTH = 64
     Tree{D}
 
 Strom Barnes–Hut uložený po sloupcích: uzel `k` má střed `center[k]`, poloviční
-hranu `half[k]`, hmotnost `mass[k]` a těžiště `com[k]`. Děti vnitřního uzlu jsou
-uložené za sebou od indexu `first_child[k]`, list má `first_child[k] == 0` a jeho
-tělesa tvoří řetězec `first_body[k] → next_body[...] → … → 0`.
+hranu `half[k]`, hmotnost `mass[k]`, těžiště `com[k]` a počet těles `count[k]`.
+Děti vnitřního uzlu jsou uložené za sebou od indexu `first_child[k]`, list má
+`first_child[k] == 0` a jeho tělesa tvoří řetězec `first_body[k] → next_body[…] → … → 0`.
 """
 struct Tree{D}
     center::Vector{Vec{D}}
     half::Vector{Float64}
     mass::Vector{Float64}
     com::Vector{Vec{D}}
+    count::Vector{Int}
     first_child::Vector{Int}
     first_body::Vector{Int}
     next_body::Vector{Int}
@@ -46,6 +52,7 @@ function push_node!(t::Tree{D}, center::Vec{D}, half::Float64) where {D}
     push!(t.half, half)
     push!(t.mass, 0.0)
     push!(t.com, zero(Vec{D}))
+    push!(t.count, 0)
     push!(t.first_child, 0)
     push!(t.first_body, 0)
     return length(t.half)
@@ -74,36 +81,43 @@ function subdivide!(t::Tree{D}, node::Int) where {D}
     return t
 end
 
-function insert_body!(t::Tree, pos, mass, i::Int)
+@inline function add_to_node!(t::Tree, node::Int, p, m)
+    t.mass[node] += m
+    t.com[node] += m * p
+    t.count[node] += 1
+    return nothing
+end
+
+function insert_body!(t::Tree, pos, mass, i::Int, leaf_size::Int)
     p = pos[i]
     m = mass[i]
     node = 1
     depth = 0
     while true
-        # hmotnost a vážená poloha se přičítají všem uzlům po cestě
-        t.mass[node] += m
-        t.com[node] += m * p
+        # hmotnost, vážená poloha a počet se přičítají všem uzlům po cestě
+        add_to_node!(t, node, p, m)
         fc = t.first_child[node]
         if fc != 0
             node = fc + child_offset(t.center[node], p)
             depth += 1
-        elseif t.first_body[node] == 0
-            t.first_body[node] = i
-            return
-        elseif depth >= MAX_DEPTH
+        elseif t.count[node] <= leaf_size || depth >= MAX_DEPTH
             t.next_body[i] = t.first_body[node]
             t.first_body[node] = i
             return
         else
-            # obsazený list: rozdělit a dosavadní těleso přesunout do dítěte
-            j = t.first_body[node]
-            t.first_body[node] = 0
+            # plný list: rozdělit a dosavadní tělesa rozdat dětem
             subdivide!(t, node)
             fc = t.first_child[node]
-            c = fc + child_offset(t.center[node], pos[j])
-            t.mass[c] += mass[j]
-            t.com[c] += mass[j] * pos[j]
-            t.first_body[c] = j
+            j = t.first_body[node]
+            t.first_body[node] = 0
+            while j != 0
+                following = t.next_body[j]
+                c = fc + child_offset(t.center[node], pos[j])
+                add_to_node!(t, c, pos[j], mass[j])
+                t.next_body[j] = t.first_body[c]
+                t.first_body[c] = j
+                j = following
+            end
             node = fc + child_offset(t.center[node], p)
             depth += 1
         end
@@ -111,13 +125,14 @@ function insert_body!(t::Tree, pos, mass, i::Int)
 end
 
 """
-    build_tree(pos, mass) -> Tree
+    build_tree(pos, mass; leaf_size = 8) -> Tree
 
-Postaví strom Barnes–Hut nad tělesy. Kořen je nejmenší krychle obsahující všechna tělesa.
+Postaví strom Barnes–Hut nad tělesy. Kořen je nejmenší krychle obsahující všechna
+tělesa, list obsahuje nejvýš `leaf_size` těles (kromě těles ve stejném bodě).
 """
-function build_tree(pos::Vector{Vec{D}}, mass::Vector{Float64}) where {D}
+function build_tree(pos::Vector{Vec{D}}, mass::Vector{Float64}; leaf_size::Integer = 8) where {D}
     n = length(pos)
-    t = Tree{D}(Vec{D}[], Float64[], Float64[], Vec{D}[], Int[], Int[], zeros(Int, n))
+    t = Tree{D}(Vec{D}[], Float64[], Float64[], Vec{D}[], Int[], Int[], Int[], zeros(Int, n))
     if n == 0
         push_node!(t, zero(Vec{D}), 1.0)
         return t
@@ -127,7 +142,7 @@ function build_tree(pos::Vector{Vec{D}}, mass::Vector{Float64}) where {D}
     half = maximum(hi - lo) / 2
     push_node!(t, (lo + hi) / 2, half > 0 ? half : 1.0)
     for i in 1:n
-        insert_body!(t, pos, mass, i)
+        insert_body!(t, pos, mass, i, Int(leaf_size))
     end
     @inbounds for k in eachindex(t.mass)
         if t.mass[k] > 0
@@ -154,31 +169,33 @@ function accel_from(
 ) where {D}
     a = zero(Vec{D})
     @inbounds begin
-        t.mass[node] == 0 && return a
+        d = t.com[node] - p
+        r2 = dot(d, d)
+        s = 2 * t.half[node]
+        # s/r < θ (bez odmocniny); buňku, ve které těleso samo leží, nikdy neaproximovat
+        if s * s < θ2 * r2 && !inside(t, node, p)
+            r2e = r2 + eps2
+            return (t.mass[node] / (r2e * sqrt(r2e))) * d
+        end
         fc = t.first_child[node]
         if fc == 0
             # list: přesně, těleso po tělese
             j = t.first_body[node]
             while j != 0
                 if j != i
-                    d = pos[j] - p
-                    r2 = dot(d, d) + eps2
-                    a += (mass[j] / (r2 * sqrt(r2))) * d
+                    dj = pos[j] - p
+                    rj2 = dot(dj, dj) + eps2
+                    a += (mass[j] / (rj2 * sqrt(rj2))) * dj
                 end
                 j = t.next_body[j]
             end
             return a
         end
-        d = t.com[node] - p
-        r2 = dot(d, d)
-        s = 2 * t.half[node]
-        # s/r < θ (bez odmocniny); buňku, ve které těleso samo leží, vždy otevřít
-        if s * s < θ2 * r2 && !inside(t, node, p)
-            r2e = r2 + eps2
-            return (t.mass[node] / (r2e * sqrt(r2e))) * d
-        end
         for k in 0:(2^D-1)
-            a += accel_from(t, fc + k, i, p, pos, mass, θ2, eps2)
+            c = fc + k
+            if t.count[c] > 0
+                a += accel_from(t, c, i, p, pos, mass, θ2, eps2)
+            end
         end
     end
     return a
@@ -194,11 +211,17 @@ function accelerations!(
 ) where {D}
     n = length(pos)
     n == 0 && return acc
-    tree = build_tree(pos, mass)
+    tree = build_tree(pos, mass; leaf_size = model.leaf_size)
     θ2 = model.θ^2
     eps2 = softening^2
-    Threads.@threads for i in 1:n
-        @inbounds acc[i] = G * accel_from(tree, 1, i, pos[i], pos, mass, θ2, eps2)
+    if model.threaded && Threads.nthreads() > 1
+        Threads.@threads for i in 1:n
+            @inbounds acc[i] = G * accel_from(tree, 1, i, pos[i], pos, mass, θ2, eps2)
+        end
+    else
+        @inbounds for i in 1:n
+            acc[i] = G * accel_from(tree, 1, i, pos[i], pos, mass, θ2, eps2)
+        end
     end
     return acc
 end
