@@ -119,22 +119,25 @@ function barnes_hut_figure()
         legend = false,
     )
 
-    Ns = [250, 500, 1000, 2000, 4000, 8000, 16000]
+    Ns = [250, 500, 1000, 2000, 4000, 8000, 16000, 32000]
+    nt = Threads.nthreads()
     t_direct = Float64[]
     t_bh = Float64[]
+    t_bh_threads = Float64[]
     for n in Ns
         s = plummer_sphere(n; rng = Xoshiro(n), softening = 0.01)
         acc = accelerations(s)
         push!(t_direct, best_time(() -> accelerations!(acc, s, DirectSum())))
         push!(t_bh, best_time(() -> accelerations!(acc, s, BarnesHut(0.5; threaded = false))))
+        push!(t_bh_threads, best_time(() -> accelerations!(acc, s, BarnesHut(0.5))))
     end
     p_time = plot(
         Ns,
-        [t_direct t_bh] .* 1e3;
+        [t_direct t_bh t_bh_threads] .* 1e3;
         xscale = :log10,
         yscale = :log10,
         marker = :circle,
-        label = ["přímý součet O(N²)" "Barnes–Hut θ = 0.5 (1 vlákno)"],
+        label = ["přímý součet O(N²)" "Barnes–Hut θ = 0.5" "Barnes–Hut, $nt vlákna"],
         xlabel = "N",
         ylabel = "čas výpočtu sil [ms]",
         title = "Škálování",
@@ -146,13 +149,11 @@ function barnes_hut_figure()
     )
 
     push!(summary_lines, "")
-    push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5, 1 vlákno [ms] | zrychlení |")
-    push!(summary_lines, "|---:|---:|---:|---:|")
-    for (n, td, tb) in zip(Ns, t_direct, t_bh)
-        push!(
-            summary_lines,
-            @sprintf("| %d | %.2f | %.2f | %.1f× |", n, td * 1e3, tb * 1e3, td / tb)
-        )
+    push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5 [ms] | zrychlení | BH, $nt vlákna [ms] |")
+    push!(summary_lines, "|---:|---:|---:|---:|---:|")
+    for (n, td, tb, tt) in zip(Ns, t_direct, t_bh, t_bh_threads)
+        line = @sprintf("| %d | %.2f | %.2f | %.1f× | %.2f |", n, td * 1e3, tb * 1e3, td / tb, tt * 1e3)
+        push!(summary_lines, line)
     end
     push!(summary_lines, "")
     push!(
@@ -170,16 +171,16 @@ function galaxy_animation()
     a = disk_galaxy(
         n;
         rng,
-        center = (-2.2, -0.9, 0.0),
-        velocity = (0.32, 0.0, 0.0),
+        center = (-3.5, -1.9, 0.0),
+        velocity = (0.4, 0.0, 0.0),
         radius = 1.0,
         inclination = 0.0,
     )
     b = disk_galaxy(
         n;
         rng,
-        center = (2.2, 0.9, 0.0),
-        velocity = (-0.32, 0.0, 0.0),
+        center = (3.5, 1.9, 0.0),
+        velocity = (-0.4, 0.0, 0.0),
         radius = 1.0,
         inclination = 0.6,
     )
@@ -187,7 +188,7 @@ function galaxy_animation()
     sim = Simulation(sys, VelocityVerlet(), BarnesHut(0.7))
     colors = [fill(:dodgerblue, n + 1); fill(:orangered, n + 1)]
     anim = Animation()
-    dt, steps_per_frame, frames = 0.01, 14, 120
+    dt, steps_per_frame, frames = 0.01, 16, 130
     E0 = total_energy(sys)
     for f in 0:frames
         f > 0 && run!(sim, dt, steps_per_frame)
@@ -200,8 +201,8 @@ function galaxy_animation()
             markersize = 1.2,
             markerstrokewidth = 0,
             alpha = 0.7,
-            xlims = (-4, 4),
-            ylims = (-3, 3),
+            xlims = (-5.4, 5.4),
+            ylims = (-4.05, 4.05),
             aspect_ratio = :equal,
             legend = false,
             axis = false,

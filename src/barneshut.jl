@@ -152,54 +152,98 @@ function build_tree(pos::Vector{Vec{D}}, mass::Vector{Float64}; leaf_size::Integ
     return t
 end
 
-@inline function inside(t::Tree, node::Int, p)
-    return maximum(abs.(p - t.center[node])) <= t.half[node]
+# Kompaktní podoba stromu pro průchod: buňky v pořadí do šířky, každá s rozsahem
+# neprázdných dětí, a tělesa listů uložená souvisle (lepší práce s cache).
+struct Cell{D}
+    com::Vec{D}
+    center::Vec{D}
+    mass::Float64
+    half::Float64
+    first::Int   # první dítě v poli buněk, 0 = list
+    nchild::Int  # počet neprázdných dětí
+    body_start::Int
+    body_count::Int
 end
 
-# Zrychlení (bez G) na těleso i v poloze p od podstromu s kořenem `node`.
-function accel_from(
-    t::Tree{D},
-    node::Int,
-    i::Int,
-    p::Vec{D},
-    pos::Vector{Vec{D}},
-    mass::Vector{Float64},
-    θ2::Float64,
-    eps2::Float64,
-) where {D}
-    a = zero(Vec{D})
-    @inbounds begin
-        d = t.com[node] - p
-        r2 = dot(d, d)
-        s = 2 * t.half[node]
-        # s/r < θ (bez odmocniny); buňku, ve které těleso samo leží, nikdy neaproximovat
-        if s * s < θ2 * r2 && !inside(t, node, p)
-            r2e = r2 + eps2
-            return (t.mass[node] / (r2e * sqrt(r2e))) * d
-        end
-        fc = t.first_child[node]
+struct FlatTree{D}
+    cells::Vector{Cell{D}}
+    body::Vector{Int}       # index tělesa
+    pos::Vector{Vec{D}}     # kopie poloh v pořadí listů
+    mass::Vector{Float64}
+end
+
+function flatten(t::Tree{D}, pos::Vector{Vec{D}}, mass::Vector{Float64}) where {D}
+    queue = [1]  # uzly stromu v pořadí buněk
+    cells = Cell{D}[]
+    body = Int[]
+    head = 1
+    while head <= length(queue)
+        k = queue[head]
+        fc = t.first_child[k]
         if fc == 0
-            # list: přesně, těleso po tělese
-            j = t.first_body[node]
+            start = length(body) + 1
+            j = t.first_body[k]
             while j != 0
-                if j != i
-                    dj = pos[j] - p
-                    rj2 = dot(dj, dj) + eps2
-                    a += (mass[j] / (rj2 * sqrt(rj2))) * dj
-                end
+                push!(body, j)
                 j = t.next_body[j]
             end
-            return a
+            push!(cells, Cell{D}(t.com[k], t.center[k], t.mass[k], t.half[k], 0, 0, start, t.count[k]))
+        else
+            first = length(queue) + 1
+            for c in fc:(fc+2^D-1)
+                t.count[c] > 0 && push!(queue, c)
+            end
+            nchild = length(queue) - first + 1
+            push!(cells, Cell{D}(t.com[k], t.center[k], t.mass[k], t.half[k], first, nchild, 0, 0))
         end
-        for k in 0:(2^D-1)
-            c = fc + k
-            if t.count[c] > 0
-                a += accel_from(t, c, i, p, pos, mass, θ2, eps2)
+        head += 1
+    end
+    return FlatTree{D}(cells, body, pos[body], mass[body])
+end
+
+@inline inside(c::Cell, p) = maximum(abs.(p - c.center)) <= c.half
+
+# Zrychlení (bez G) na těleso i v poloze p; `stack` je pracovní pole pro průchod.
+function accel_on(
+    ft::FlatTree{D},
+    i::Int,
+    p::Vec{D},
+    θ2::Float64,
+    eps2::Float64,
+    stack::Vector{Int},
+) where {D}
+    a = zero(Vec{D})
+    top = 1
+    @inbounds stack[1] = 1
+    @inbounds while top > 0
+        c = ft.cells[stack[top]]
+        top -= 1
+        d = c.com - p
+        r2 = dot(d, d)
+        s = 2 * c.half
+        if s * s < θ2 * r2 && !inside(c, p)
+            # s/r < θ: celá buňka jako jeden bod v těžišti (buňku s tělesem i nikdy)
+            r2e = r2 + eps2
+            a += (c.mass / (r2e * sqrt(r2e))) * d
+        elseif c.first == 0
+            # list: přesně, těleso po tělese
+            for q in c.body_start:(c.body_start+c.body_count-1)
+                ft.body[q] == i && continue
+                dq = ft.pos[q] - p
+                rq2 = dot(dq, dq) + eps2
+                a += (ft.mass[q] / (rq2 * sqrt(rq2))) * dq
+            end
+        else
+            for q in c.first:(c.first+c.nchild-1)
+                top += 1
+                stack[top] = q
             end
         end
     end
     return a
 end
+
+stack_size(D) = (MAX_DEPTH + 2) * 2^D
 
 function accelerations!(
     acc::Vector{Vec{D}},
@@ -211,16 +255,23 @@ function accelerations!(
 ) where {D}
     n = length(pos)
     n == 0 && return acc
-    tree = build_tree(pos, mass; leaf_size = model.leaf_size)
+    ft = flatten(build_tree(pos, mass; leaf_size = model.leaf_size), pos, mass)
     θ2 = model.θ^2
     eps2 = softening^2
     if model.threaded && Threads.nthreads() > 1
-        Threads.@threads for i in 1:n
-            @inbounds acc[i] = G * accel_from(tree, 1, i, pos[i], pos, mass, θ2, eps2)
+        chunk = cld(n, 4 * Threads.nthreads())
+        @sync for lo in 1:chunk:n
+            Threads.@spawn begin
+                stack = Vector{Int}(undef, stack_size(D))
+                @inbounds for i in lo:min(lo + chunk - 1, n)
+                    acc[i] = G * accel_on(ft, i, pos[i], θ2, eps2, stack)
+                end
+            end
         end
     else
+        stack = Vector{Int}(undef, stack_size(D))
         @inbounds for i in 1:n
-            acc[i] = G * accel_from(tree, 1, i, pos[i], pos, mass, θ2, eps2)
+            acc[i] = G * accel_on(ft, i, pos[i], θ2, eps2, stack)
         end
     end
     return acc
