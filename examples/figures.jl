@@ -181,16 +181,16 @@ function galaxy_animation()
     a = disk_galaxy(
         n;
         rng,
-        center = (-3.5, -1.9, 0.0),
-        velocity = (0.4, 0.0, 0.0),
+        center = (-2.5, -1.6, 0.0),
+        velocity = (0.3, 0.0, 0.0),
         radius = 1.0,
         inclination = 0.0,
     )
     b = disk_galaxy(
         n;
         rng,
-        center = (3.5, 1.9, 0.0),
-        velocity = (-0.4, 0.0, 0.0),
+        center = (2.5, 1.6, 0.0),
+        velocity = (-0.3, 0.0, 0.0),
         radius = 1.0,
         inclination = 0.6,
     )
@@ -198,7 +198,7 @@ function galaxy_animation()
     sim = Simulation(sys, VelocityVerlet(), BarnesHut(0.7))
     colors = [fill(:dodgerblue, n + 1); fill(:orangered, n + 1)]
     anim = Animation()
-    dt, steps_per_frame, frames = 0.01, 16, 130
+    dt, steps_per_frame, frames = 0.01, 16, 150
     E0 = total_energy(sys)
     for f in 0:frames
         f > 0 && run!(sim, dt, steps_per_frame)
