@@ -149,10 +149,20 @@ function barnes_hut_figure()
     )
 
     push!(summary_lines, "")
-    push!(summary_lines, "| N | přímý součet [ms] | Barnes–Hut θ=0.5 [ms] | zrychlení | BH, $nt vlákna [ms] |")
+    push!(
+        summary_lines,
+        "| N | přímý součet [ms] | Barnes–Hut θ=0.5 [ms] | zrychlení | BH, $nt vlákna [ms] |",
+    )
     push!(summary_lines, "|---:|---:|---:|---:|---:|")
     for (n, td, tb, tt) in zip(Ns, t_direct, t_bh, t_bh_threads)
-        line = @sprintf("| %d | %.2f | %.2f | %.1f× | %.2f |", n, td * 1e3, tb * 1e3, td / tb, tt * 1e3)
+        line = @sprintf(
+            "| %d | %.2f | %.2f | %.1f× | %.2f |",
+            n,
+            td * 1e3,
+            tb * 1e3,
+            td / tb,
+            tt * 1e3
+        )
         push!(summary_lines, line)
     end
     push!(summary_lines, "")

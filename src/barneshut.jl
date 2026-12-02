@@ -187,7 +187,10 @@ function flatten(t::Tree{D}, pos::Vector{Vec{D}}, mass::Vector{Float64}) where {
                 push!(body, j)
                 j = t.next_body[j]
             end
-            push!(cells, Cell{D}(t.com[k], t.center[k], t.mass[k], t.half[k], 0, 0, start, t.count[k]))
+            push!(
+                cells,
+                Cell{D}(t.com[k], t.center[k], t.mass[k], t.half[k], 0, 0, start, t.count[k]),
+            )
         else
             first = length(queue) + 1
             for c in fc:(fc+2^D-1)
@@ -262,9 +265,10 @@ function accelerations!(
         chunk = cld(n, 4 * Threads.nthreads())
         @sync for lo in 1:chunk:n
             Threads.@spawn begin
-                stack = Vector{Int}(undef, stack_size(D))
+                # vlastní pracovní pole pro každou úlohu (`local`, aby se nesdílelo přes closure)
+                local task_stack = Vector{Int}(undef, stack_size(D))
                 @inbounds for i in lo:min(lo + chunk - 1, n)
-                    acc[i] = G * accel_on(ft, i, pos[i], θ2, eps2, stack)
+                    acc[i] = G * accel_on(ft, i, pos[i], θ2, eps2, task_stack)
                 end
             end
         end
